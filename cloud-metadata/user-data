@@ -1,0 +1,9 @@
+#cloud-config
+users:
+  - name: ubuntu
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    shell: /bin/bash
+    lock_passwd: true
+    ssh_authorized_keys:
+      - ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAACAQCwBlKSqvUueCj7Dx6LzGj4GeQdEBvFxSnDSFeW7UkMB7JrTUyUH8rm8TphoolahaPm28QT/b0tyKVihDI+NfD+YwXKPvAj+tEMuKmVEvkjxb/Xd2LP8/zNyqmTv9fuoLMQFLPOuOVH+Je2zBH3AoZkmRrRHrhGVrT9VxqVm2eqAfJyrO5z8XUG1UK8lFxmvmGnqAbBXwkcDio+rR0GGAMel8Ynvs+IV2p0lngnDkJi66hmm+gw4vvMWoFV11+lbE/Q+m+NxaJ9B/uw1tyHwzxinhL+3qMHm4DtkkNlCAYe4cAh/tpwvCya85SCw0tyj02wsxgQ2uOMV67jE1fMyqX8wwTuFC2na4kotzz6q5VQpCDhm2paLsj8uynPC32KaLDKq5wA98wH4dP1Q/599wfO2ZR6YLE0z9ENP2HwZJXZpUsOmdRL1YOnQoe4O2n4UuxZ6dm7b3ZvrP+z0kSLc2V74cfDCnyqIE02ExdqepTJs/RmrCWz96eHQW7Zm1vbRjH5K8eMEzDp2BNIROYPJwyIbrFGZ2mplIbp2+140hLScAzr4Sj7h0t2Lo/Gw8N2hY2UdFuVAxMwm5VH38HgVBp8Lg7HVX0NWgVyg7GJSJqz4cbuC8dEojcwRqHhsDLU2YXy2BC3F0oN2xI7ZYbj31qrESSIlLBuCe9As6IeHRn3Mw== alfred
+ssh_pwauth: false
