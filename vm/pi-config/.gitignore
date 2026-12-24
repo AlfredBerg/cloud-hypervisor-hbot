@@ -1,0 +1,14 @@
+# Never commit credentials, secrets, session history, or runtime caches.
+auth.json
+mcp-auth.json
+*secret*
+*token*
+*.key
+*.pem
+
+# Session transcripts and generated model cache
+sessions/
+models-store.json
+
+# Runtime binaries (bctl is copied here by vm:up)
+bin/

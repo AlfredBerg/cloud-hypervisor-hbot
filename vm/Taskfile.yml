@@ -1,0 +1,62 @@
+version: '3'
+
+vars:
+  VM: all
+
+tasks:
+  vm:up:
+    desc: Idempotently set up host networking/virtiofsd and start both VMs
+    cmds:
+      - bash "{{.ROOT_DIR}}/scripts/up.sh"
+
+  vm:down:
+    desc: Gracefully stop both VMs, virtiofsd, and host networking
+    cmds:
+      - bash "{{.ROOT_DIR}}/scripts/down.sh"
+
+  vm:recreate:
+    desc: Rebuild raw disk(s) and cloud-init seed(s), then start (VM=all|pi|chrome)
+    summary: |
+      Recreate disposable VM(s) from the base image.
+      Usage: task vm:recreate [VM=all|pi|chrome]
+    cmds:
+      - bash "{{.ROOT_DIR}}/scripts/recreate.sh" "{{.VM}}"
+
+  vm:status:
+    desc: Show VM, virtiofsd, and network state
+    cmds:
+      - bash "{{.ROOT_DIR}}/scripts/status.sh"
+
+  chat:
+    desc: Ensure a Steel session, attach bctl in the pi VM, and start an interactive pi session
+    summary: |
+      Create or reuse a live Steel Browser session, attach bctl (session "steel"),
+      then SSH into the pi VM and launch pi interactively.
+      Extra args are passed to pi.
+      Usage: task chat [-- <pi args...>]
+      Example: task chat -- --continue
+    interactive: true
+    cmds:
+      - bash "{{.ROOT_DIR}}/scripts/chat.sh" {{.CLI_ARGS}}
+
+  ssh:pi:
+    desc: SSH into the pi VM as ubuntu (extra args become the remote command)
+    interactive: true
+    cmds:
+      - bash "{{.ROOT_DIR}}/scripts/ssh.sh" pi {{.CLI_ARGS}}
+
+  ssh:chrome:
+    desc: SSH into the chrome VM as ubuntu (extra args become the remote command)
+    interactive: true
+    cmds:
+      - bash "{{.ROOT_DIR}}/scripts/ssh.sh" chrome {{.CLI_ARGS}}
+
+  logs:pi:
+    desc: Tail the pi VM serial log
+    cmds:
+      - tail -n 100 -f "{{.ROOT_DIR}}/pi/serial.log"
+
+  logs:chrome:
+    desc: Tail the chrome VM serial log
+    cmds:
+      - tail -n 100 -f "{{.ROOT_DIR}}/chrome/serial.log"

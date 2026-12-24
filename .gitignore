@@ -1,0 +1,17 @@
+# Local VM runtime state (generated, disposable, or secret)
+vm/base/
+vm/run/
+vm/bin/
+vm/keys/debug_key
+vm/keys/user_key
+vm/*/disk.raw
+vm/*/seed.img
+vm/*/serial.log
+vm/*/cloud-hypervisor.log
+vm/*/user-data
+vm/*/meta-data
+vm/*/network-config
+
+# Repo-local pi config: keep the directory + its .gitignore, ignore contents
+vm/pi-config/*
+!vm/pi-config/.gitignore

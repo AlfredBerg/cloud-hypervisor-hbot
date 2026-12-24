@@ -1,0 +1,31 @@
+# Rendered by scripts/lib.sh: @OUT_IFACE@ is the host default-route interface,
+# @DOCKER_IFACES@ is a comma-separated set of Docker bridge interface names.
+# NOTE: Docker/UFW also install iptables FORWARD rules with policy DROP; lib.sh
+# adds a parallel CH_VM_FORWARD chain jumped to at the top of iptables FORWARD,
+# since a separate nftables base chain cannot override that DROP policy.
+table ip ch_vm {
+  chain forward {
+    type filter hook forward priority filter; policy accept;
+
+    ct state established,related accept
+
+    # VM bridge -> host uplink (outbound NAT is in postrouting). Replies from
+    # the uplink are covered by the established/related rule above, so the
+    # LAN cannot initiate connections to VM ports.
+    iifname "ch-br0" oifname "@OUT_IFACE@" accept
+    iifname "@OUT_IFACE@" oifname "ch-br0" ct state established,related accept
+
+    # VM bridge <-> Docker bridges (pi container / host-side access)
+    iifname "ch-br0" oifname { @DOCKER_IFACES@ } accept
+    iifname { @DOCKER_IFACES@ } oifname "ch-br0" accept
+
+    # Tailnet clients -> VM subnet (host is a Tailscale subnet router)
+    iifname "tailscale0" oifname "ch-br0" accept
+    iifname "ch-br0" oifname "tailscale0" accept
+  }
+
+  chain postrouting {
+    type nat hook postrouting priority srcnat; policy accept;
+    ip saddr 192.168.50.0/24 oifname "@OUT_IFACE@" masquerade
+  }
+}
