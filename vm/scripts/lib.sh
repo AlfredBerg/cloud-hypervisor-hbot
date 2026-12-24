@@ -33,6 +33,8 @@ IPT_FORWARD_CHAIN="CH_VM_FORWARD"
 
 VIRTIOFSD_PID="$VM_ROOT/run/virtiofsd-pi.pid"
 VIRTIOFSD_SOCK="$VM_ROOT/run/virtiofsd-pi.sock"
+# virtiofsd writes its own locked pid file next to --socket-path.
+VIRTIOFSD_PIDFILE="$VIRTIOFSD_SOCK.pid"
 VIRTIOFSD_LOG="$VM_ROOT/run/virtiofsd-pi.log"
 
 die() {
@@ -131,7 +133,17 @@ detect_out_iface() {
     echo "$OUT_IFACE"
     return 0
   fi
-  ip route show default | awk '/default/ {print $5; exit}'
+  # Pick the physical uplink default route, skipping tailscale0 so that an
+  # active Tailscale exit node does not get baked into the rendered rules.
+  ip route show default | awk '
+    /default/ {
+      for (i = 1; i <= NF; i++) {
+        if ($i == "dev" && $(i + 1) != "tailscale0") {
+          print $(i + 1)
+          exit
+        }
+      }
+    }'
 }
 
 list_docker_ifaces() {
@@ -330,7 +342,13 @@ start_virtiofsd() {
   fi
   mkdir -p "$VM_ROOT/run"
 
+  # Clean up any leftover virtiofsd holding the locked .sock.pid file. This can
+  # happen if an earlier run died or was interrupted, and would otherwise make
+  # the new virtiofsd fail with EAGAIN creating its pid file.
+  kill_pidfile "$VIRTIOFSD_PID"
+  kill_pidfile "$VIRTIOFSD_PIDFILE"
   rm -f "$VIRTIOFSD_PID" "$VIRTIOFSD_SOCK"
+  run_sudo rm -f "$VIRTIOFSD_PIDFILE"
   echo "starting virtiofsd sharing $PI_CONFIG_HOST_DIR"
   run_sudo sh -c "nohup '$vfsd' --socket-path='$VIRTIOFSD_SOCK' --shared-dir='$PI_CONFIG_HOST_DIR' --cache=auto --sandbox=none >>'$VIRTIOFSD_LOG' 2>&1 & echo \$! >'$VIRTIOFSD_PID'"
 
@@ -347,12 +365,13 @@ start_virtiofsd() {
   run_sudo chmod 0666 "$VIRTIOFSD_SOCK" 2>/dev/null || true
 }
 
-stop_virtiofsd() {
-  if pid_alive_file "$VIRTIOFSD_PID"; then
-    local pid
-    pid="$(cat "$VIRTIOFSD_PID")"
+kill_pidfile() {
+  local f="$1" pid i
+  [ -f "$f" ] || return 0
+  pid="$(run_sudo cat "$f" 2>/dev/null || true)"
+  [ -n "$pid" ] || return 0
+  if [ -d "/proc/$pid" ]; then
     run_sudo kill "$pid" 2>/dev/null || true
-    local i
     for i in $(seq 1 50); do
       [ -d "/proc/$pid" ] || break
       sleep 0.1
@@ -362,7 +381,12 @@ stop_virtiofsd() {
       sleep 0.2
     fi
   fi
-  run_sudo rm -f "$VIRTIOFSD_PID" "$VIRTIOFSD_SOCK"
+}
+
+stop_virtiofsd() {
+  kill_pidfile "$VIRTIOFSD_PID"
+  kill_pidfile "$VIRTIOFSD_PIDFILE"
+  run_sudo rm -f "$VIRTIOFSD_PID" "$VIRTIOFSD_SOCK" "$VIRTIOFSD_PIDFILE"
 }
 
 check_host_launch_prereqs() {

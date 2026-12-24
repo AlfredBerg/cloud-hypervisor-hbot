@@ -21,3 +21,8 @@ bctl --session steel cdp <Domain.method> '<json>' # arbitrary CDP call
 For multi-step or repeated crawling, write a `bctl script FILE` workflow instead of shelling out to
 another HTTP client. If a command fails with "daemon not reachable", run `bctl --session steel stop`
 then `bctl --session steel attach --cdp 192.168.50.11:9223`; do not fall back to `curl`.
+
+## Security testing
+- **Mine client JS bundles first.** Before probing parameters manually, fetch the live page's JS
+  bundles and grep them for endpoint paths, fetch/XHR calls, auth/CSRF headers, feature flags, and
+  internal hosts. This builds the endpoint inventory fastest and surfaces hidden API routes.

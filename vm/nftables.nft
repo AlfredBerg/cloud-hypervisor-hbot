@@ -15,6 +15,11 @@ table ip ch_vm {
     iifname "ch-br0" oifname "@OUT_IFACE@" accept
     iifname "@OUT_IFACE@" oifname "ch-br0" ct state established,related accept
 
+    # VM bridge -> Tailscale (when the host uses a Tailscale exit node, e.g.
+    # Mullvad). Outbound VM traffic is routed out tailscale0 and masqueraded
+    # below.
+    iifname "ch-br0" oifname "tailscale0" accept
+
     # VM bridge <-> Docker bridges (pi container / host-side access)
     iifname "ch-br0" oifname { @DOCKER_IFACES@ } accept
     iifname { @DOCKER_IFACES@ } oifname "ch-br0" accept
@@ -26,6 +31,8 @@ table ip ch_vm {
 
   chain postrouting {
     type nat hook postrouting priority srcnat; policy accept;
-    ip saddr 192.168.50.0/24 oifname "@OUT_IFACE@" masquerade
+    # NAT VM traffic out the physical uplink, or out tailscale0 when the host
+    # is using an exit node (Mullvad).
+    ip saddr 192.168.50.0/24 oifname { "@OUT_IFACE@", "tailscale0" } masquerade
   }
 }

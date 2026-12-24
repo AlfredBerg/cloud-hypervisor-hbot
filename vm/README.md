@@ -81,6 +81,28 @@ tracked.
   `3000` on `192.168.50.11` (and SSH `22` on `192.168.50.10`), denying `9223`
   from the tailnet. This repository does not manage the tailnet ACL.
 
+- Routing the VMs' internet traffic through an exit node (e.g. a Mullvad exit
+  node) while keeping the VMs reachable:
+
+  The VMs sit behind the host subnet router, so enable the exit node on the
+  **host**, not on the device you SSH from. The host nftables rules masquerade
+  `192.168.50.0/24` out `tailscale0` and allow `ch-br0` <-> `tailscale0`
+  forwarding, so VM traffic exits through the tunnel.
+
+  ```bash
+  sudo tailscale up --advertise-routes=192.168.50.0/24 \
+    --exit-node=<mullvad-exit-node-ip> \
+    --exit-node-allow-lan-access=true
+  ```
+
+  `--exit-node-allow-lan-access` is required: without it, Tailscale's exit-node
+  policy routing captures `192.168.50.0/24` into the tunnel too, so the host can
+  no longer reach the VMs and SSH times out. The flag keeps a local-subnet
+  exception while all other internet traffic continues through the exit node.
+  Also leave the exit node off on any client that needs to reach the VMs over
+  the `192.168.50.0/24` subnet route (a client-side exit node combined with
+  accepted subnet routes is a known Tailscale failure mode).
+
 - Optional user key: place your public key at `keys/user_key.pub` before the
   first `task vm:recreate VM=all`; it is added alongside `keys/debug_key.pub`.
 
