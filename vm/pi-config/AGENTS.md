@@ -1,0 +1,23 @@
+## git
+the user manages all git repositories themselves. Never do commands like `git add` or try to push changes
+
+## Web / HTTP requests
+Use `bctl` for **all** HTTP/HTTPS requests and all web browsing, crawling, scraping, API calls, and asset
+fetches. Do not use `curl`, `wget`, `httpie`, `python requests`, `node fetch`, or any other HTTP client
+to fetch web content or build a crawler.
+
+The browser session is already attached as `--session steel`. Typical workflow:
+
+```bash
+bctl --session steel open https://example.com   # navigate active tab
+bctl --session steel snapshot                   # accessibility tree with e1/e2 refs
+bctl --session steel text                        # visible text
+bctl --session steel html                        # rendered DOM
+bctl --session steel eval '<js>'                 # extract links/data from the live page
+bctl --session steel network                     # inspect requests/responses
+bctl --session steel cdp <Domain.method> '<json>' # arbitrary CDP call
+```
+
+For multi-step or repeated crawling, write a `bctl script FILE` workflow instead of shelling out to
+another HTTP client. If a command fails with "daemon not reachable", run `bctl --session steel stop`
+then `bctl --session steel attach --cdp 192.168.50.11:9223`; do not fall back to `curl`.

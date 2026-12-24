@@ -12,6 +12,4 @@ vm/*/user-data
 vm/*/meta-data
 vm/*/network-config
 
-# Repo-local pi config: keep the directory + its .gitignore, ignore contents
-vm/pi-config/*
 !vm/pi-config/.gitignore
