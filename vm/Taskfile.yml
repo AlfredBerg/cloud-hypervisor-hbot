@@ -2,6 +2,8 @@ version: '3'
 
 vars:
   VM: all
+  PROXY: ""
+  CA: ""
 
 tasks:
   vm:up:
@@ -50,6 +52,27 @@ tasks:
     interactive: true
     cmds:
       - bash "{{.ROOT_DIR}}/scripts/ssh.sh" chrome {{.CLI_ARGS}}
+
+  proxy:on:
+    desc: Force Steel Browser through a proxy (e.g. task proxy:on PROXY=http://192.168.50.1:8080)
+    summary: |
+      Save proxy + CA config on the host, push it to the chrome VM, and restart
+      Steel Browser so every session uses the proxy.
+      Example: task proxy:on PROXY=http://192.168.50.1:8080
+      With a CA: task proxy:on PROXY=http://192.168.50.1:8080 CA=/path/to/proxy-ca.pem
+      Re-run without vars to reuse the saved proxy/CA.
+    cmds:
+      - bash "{{.ROOT_DIR}}/scripts/proxy.sh" on "{{.PROXY}}" "{{.CA}}"
+
+  proxy:off:
+    desc: Disable the Steel Browser proxy and remove its CA trust
+    cmds:
+      - bash "{{.ROOT_DIR}}/scripts/proxy.sh" off
+
+  proxy:status:
+    desc: Show Steel Browser proxy config and container state
+    cmds:
+      - bash "{{.ROOT_DIR}}/scripts/proxy.sh" status
 
   logs:pi:
     desc: Tail the pi VM serial log

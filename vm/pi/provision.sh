@@ -17,6 +17,16 @@ if ! mountpoint -q /home/ubuntu/.pi/agent; then
     echo "warning: pi-config virtiofs mount failed; continuing without host config" >&2
 fi
 
+# Mount the host docs/wiki directory (virtio-fs tag "pi-docs") at /home/ubuntu/docs.
+install -d -o ubuntu -g ubuntu -m 0755 /home/ubuntu/docs
+if ! grep -q 'pi-docs /home/ubuntu/docs virtiofs' /etc/fstab 2>/dev/null; then
+  echo 'pi-docs /home/ubuntu/docs virtiofs defaults,nofail 0 0' >> /etc/fstab
+fi
+if ! mountpoint -q /home/ubuntu/docs; then
+  mount -t virtiofs pi-docs /home/ubuntu/docs || \
+    echo "warning: pi-docs virtiofs mount failed; continuing without docs/wiki" >&2
+fi
+
 # Make a bctl binary from the shared config dir available in PATH.
 if [ -x /home/ubuntu/.pi/agent/bin/bctl ]; then
   ln -sf /home/ubuntu/.pi/agent/bin/bctl /usr/local/bin/bctl

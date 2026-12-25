@@ -2,6 +2,7 @@
 vm/base/
 vm/run/
 vm/bin/
+vm/proxy/
 vm/keys/debug_key
 vm/keys/user_key
 vm/*/disk.raw

@@ -3,7 +3,8 @@
 Host-side implementation of `two-vm-plan.md`:
 
 - **pi VM** (`192.168.50.10`, 2 vCPU / 2 GB / 10 GB): pi agent + `bctl`, host
-  pi config directory mounted via virtio-fs at `/home/ubuntu/.pi/agent`.
+  pi config directory mounted via virtio-fs at `/home/ubuntu/.pi/agent`, and the
+  host LLM wiki directory (`vm/pi/docs`) mounted at `/home/ubuntu/docs`.
 - **chrome VM** (`192.168.50.11`, 3 vCPU / 4 GB / 12 GB): Docker running the
   pinned Steel Browser combined image (`3000` API+UI, `9223` raw CDP proxy).
 
@@ -24,15 +25,19 @@ scripts/                         implementation scripts used by Taskfile
 {pi,chrome}/provision.sh         provisioning scripts embedded by cloud-init
 {pi,chrome}/{user-data,meta-data,network-config}   rendered cloud-init files
 {pi,chrome}/{disk.raw,seed.img,serial.log}         generated runtime files
+pi/docs/                         LLM wiki shared with the pi VM (raw/ + wiki/)
 run/                             pids, API/virtiofsd sockets, rendered nftables
 ```
 
 Persistent host state is limited to the mounted pi config directory
-(`PI_CONFIG_HOST_DIR`, default `vm/pi-config/` inside this repo), optional
-Steel volumes inside the chrome VM disk, and `keys/`. VMs are disposable.
-`vm/pi-config/` is created locally and its contents are gitignored
-(credentials, sessions, model cache, and binaries); only its `.gitignore` is
-tracked.
+(`PI_CONFIG_HOST_DIR`, default `vm/pi-config/` inside this repo), the mounted
+LLM wiki directory (`PI_DOCS_HOST_DIR`, default `vm/pi/docs/` inside this repo),
+optional Steel volumes inside the chrome VM disk, `keys/`, the optional Steel
+proxy config in `vm/proxy/`, and the proxy CA under `vm/chrome/proxy/` (both
+gitignored). VMs are disposable. `vm/pi-config/` is created locally and its
+contents are gitignored (credentials, sessions, model cache, and binaries);
+only its `.gitignore` is tracked. `vm/pi/docs/` is the tracked LLM wiki
+(`AGENTS.md` schema, `raw/` immutable sources, `wiki/` LLM-maintained pages).
 
 ## Host prerequisites
 
@@ -118,6 +123,9 @@ task chat -- --continue            # same, passing extra args through to pi
 task ssh:pi                        # SSH into VM1 as ubuntu
 task ssh:pi -- sudo cat /var/log/provision.log
 task ssh:chrome                    # SSH into VM2 as ubuntu
+task proxy:on PROXY=http://192.168.50.1:8080 CA=/path/to/proxy-ca.pem
+task proxy:status                  # show Steel proxy/CA state
+task proxy:off                     # stop forcing the proxy and untrust the CA
 task vm:down                       # graceful shutdown + teardown host net
 task vm:recreate VM=all            # rebuild both disks/seeds from scratch
 task vm:recreate VM=chrome         # rebuild only chrome VM (pi keeps running)
@@ -133,20 +141,81 @@ ssh -i /workspace/vm/keys/debug_key ubuntu@192.168.50.10
 ssh -i /workspace/vm/keys/debug_key ubuntu@192.168.50.11
 ```
 
+## Forcing Steel through a proxy (Burp, Caido, etc.)
+
+`task proxy:on` configures Steel Browser so every browser session (and Steel's
+own timezone lookup) goes through the given proxy, and installs the proxy's CA
+certificate into the container's system, Node, and Chromium/NSS trust stores.
+
+```bash
+# Export the proxy CA from Burp/Caido as PEM (`.pem`/`.crt`) or DER (`.der`)
+# and put it in vm/chrome/proxy/ (login-shell dotfiles are ignored). The first
+# ca.pem/ca.crt/ca.der or *.pem/*.crt/*.cer/*.der in that folder is picked up.
+cp /path/to/burp-ca.pem vm/chrome/proxy/
+task proxy:on PROXY=http://192.168.50.1:8080
+
+# Or point at a CA file explicitly; it is normalized to vm/chrome/proxy/ca.crt:
+task proxy:on PROXY=http://192.168.50.1:8080 CA=/path/to/caido-ca.pem
+
+# Reuse the saved proxy/CA:
+task proxy:on
+task proxy:status
+task proxy:off
+```
+
+Notes:
+
+- The proxy must be reachable **from the chrome VM** (`192.168.50.11`). A proxy
+  on the host must listen on the bridge/Tailscale interface (e.g.
+  `192.168.50.1:8080`), not only `127.0.0.1`. A proxy on a tailnet device needs
+  its Tailscale IP/port.
+- `PROXY_URL` may include credentials (`http://user:pass@host:port`) and may use
+  `http`, `https`, `socks4`, or `socks5` schemes. Bare `host:port` means `http://`.
+- With HTTPS interception enabled in Burp/Caido, the CA certificate is required;
+  `proxy:on` warns if none is present. The CA is stored at
+  `vm/chrome/proxy/ca.crt` and the proxy URL under `vm/proxy/` on the host, so
+  `vm:recreate VM=chrome` re-applies them.
+- Enabling/disabling recreates the `steel-browser` container, which drops the
+  current Steel session and `bctl` CDP attachment. Run `task chat` (or create a
+  session and re-attach `bctl`) afterwards.
+
+## Wiki / documentation
+
+The pi VM sees `vm/pi/docs/` at `/home/ubuntu/docs`. Its `AGENTS.md` is the
+LLM Wiki schema, and the global pi instructions point at it. Example prompt:
+
+```text
+Ingest /home/ubuntu/docs/raw/my-article.md into the wiki and update the index and log.
+```
+
+- `raw/` — immutable sources you add (the VM can also read them).
+- `wiki/` — LLM-written markdown; edit these freely from the host or Obsidian.
+- `wiki/index.md` — catalog updated on every ingest.
+- `wiki/log.md` — append-only chronological log.
+
+Edits are live on the host (virtio-fs), so docs persist across
+`task vm:recreate VM=pi` and can be committed with the repo.
+
 ## Provisioning notes
 
 - Cloud-init applies static netplan config by MAC, grows the root partition,
   installs basic packages, and runs `/usr/local/sbin/provision.sh` (log at
   `/var/log/provision.log` inside the VM).
 - **pi VM**: installs Node 22 + `@earendil-works/pi-coding-agent@1.11.0`,
-  mounts `pi-config` at `/home/ubuntu/.pi/agent` (fstab entry with `nofail`),
-  and symlinks `bctl` from the mounted config `bin/` into `/usr/local/bin`.
+  mounts `pi-config` at `/home/ubuntu/.pi/agent` and `pi-docs` at
+  `/home/ubuntu/docs` (both fstab entries with `nofail`), and symlinks `bctl`
+  from the mounted config `bin/` into `/usr/local/bin`. The wiki follows the
+  LLM Wiki format: `/home/ubuntu/docs/AGENTS.md` is the schema, `raw/` holds
+  immutable sources, and `wiki/` holds LLM-maintained pages plus `index.md`
+  and `log.md`.
   `vm:up` copies `bin/bctl` (if built) into `$PI_CONFIG_HOST_DIR/bin/bctl`
   and syncs `web-hbot` skills (`.agents/skills/*` and
   `tools/chrome-agent/skills/bctl`) into `$PI_CONFIG_HOST_DIR/skills/`.
 - **chrome VM**: installs Docker, pulls the pinned Steel image
   `ghcr.io/steel-dev/steel-browser@sha256:024ff01ae9f92cd953a8d287ce5dee4bbd9bf5e3453f7e472bb581362cee713d`,
-  and runs it with `--restart unless-stopped` on ports `3000`/`9223`.
+  and runs it with `--restart unless-stopped` on ports `3000`/`9223` via
+  `/usr/local/sbin/steel-proxy.sh` (which also applies the local view patch and
+  optional `PROXY_URL`/CA settings from `/etc/steel-proxy/`).
 - Starting a Steel session (required before `bctl attach`):
 
   ```bash

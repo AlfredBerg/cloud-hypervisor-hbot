@@ -12,14 +12,19 @@ for vm in pi chrome; do
   fi
 done
 
-if pid_alive_file "$VIRTIOFSD_PID"; then
-  echo "virtiofsd: running (pid $(cat "$VIRTIOFSD_PID")) shared=$PI_CONFIG_HOST_DIR"
-else
-  echo "virtiofsd: stopped shared=$PI_CONFIG_HOST_DIR"
-fi
-if [ -S "$VIRTIOFSD_SOCK" ]; then
-  echo "virtiofsd socket: $VIRTIOFSD_SOCK"
-fi
+for entry in \
+  "pi-config|$PI_CONFIG_HOST_DIR|$VIRTIOFSD_PID|$VIRTIOFSD_SOCK" \
+  "pi-docs|$PI_DOCS_HOST_DIR|$VIRTIOFSD_DOCS_PID|$VIRTIOFSD_DOCS_SOCK"; do
+  IFS='|' read -r name shared pidfile sock <<<"$entry"
+  if pid_alive_file "$pidfile"; then
+    echo "virtiofsd ($name): running (pid $(cat "$pidfile")) shared=$shared"
+  else
+    echo "virtiofsd ($name): stopped shared=$shared"
+  fi
+  if [ -S "$sock" ]; then
+    echo "virtiofsd ($name) socket: $sock"
+  fi
+done
 
 if ip link show "$BRIDGE" >/dev/null 2>&1; then
   ip -br addr show "$BRIDGE"

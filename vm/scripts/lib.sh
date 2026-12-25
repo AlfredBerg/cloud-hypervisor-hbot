@@ -14,6 +14,7 @@ CH_REMOTE="${CH_REMOTE:-$ASSET_ROOT/ch-remote}"
 FIRMWARE="${FIRMWARE:-$ASSET_ROOT/CLOUDHV.fd}"
 BASE_IMAGE="${BASE_IMAGE:-$VM_ROOT/base/ubuntu-24.04-cloudimg.raw}"
 PI_CONFIG_HOST_DIR="${PI_CONFIG_HOST_DIR:-$VM_ROOT/pi-config}"
+PI_DOCS_HOST_DIR="${PI_DOCS_HOST_DIR:-$VM_ROOT/pi/docs}"
 WEB_HBOT_DIR="${WEB_HBOT_DIR:-$ASSET_ROOT/git/web-hbot}"
 DEBUG_KEY="${DEBUG_KEY:-$VM_ROOT/keys/debug_key}"
 SSH_KEY="${SSH_KEY:-$DEBUG_KEY}"
@@ -36,6 +37,12 @@ VIRTIOFSD_SOCK="$VM_ROOT/run/virtiofsd-pi.sock"
 # virtiofsd writes its own locked pid file next to --socket-path.
 VIRTIOFSD_PIDFILE="$VIRTIOFSD_SOCK.pid"
 VIRTIOFSD_LOG="$VM_ROOT/run/virtiofsd-pi.log"
+
+# Second virtio-fs share: the LLM wiki/docs directory (mounted at /home/ubuntu/docs).
+VIRTIOFSD_DOCS_PID="$VM_ROOT/run/virtiofsd-docs.pid"
+VIRTIOFSD_DOCS_SOCK="$VM_ROOT/run/virtiofsd-docs.sock"
+VIRTIOFSD_DOCS_PIDFILE="$VIRTIOFSD_DOCS_SOCK.pid"
+VIRTIOFSD_DOCS_LOG="$VM_ROOT/run/virtiofsd-docs.log"
 
 die() {
   echo "error: $*" >&2
@@ -317,9 +324,41 @@ teardown_network() {
   fi
 }
 
-start_virtiofsd() {
+start_virtiofsd_instance() {
+  local label="$1" shared_dir="$2" pidfile="$3" sock="$4" lock_pidfile="$5" log="$6"
   local vfsd
   vfsd="$(find_virtiofsd)" || die "missing virtiofsd binary (set VIRTIOFSD_BIN)"
+  [ -d "$shared_dir" ] || die "$label host dir does not exist: $shared_dir"
+
+  if pid_alive_file "$pidfile" && [ -S "$sock" ]; then
+    return 0
+  fi
+  mkdir -p "$VM_ROOT/run"
+
+  # Clean up any leftover virtiofsd holding the locked .sock.pid file. This can
+  # happen if an earlier run died or was interrupted, and would otherwise make
+  # the new virtiofsd fail with EAGAIN creating its pid file.
+  kill_pidfile "$pidfile"
+  kill_pidfile "$lock_pidfile"
+  rm -f "$pidfile" "$sock"
+  run_sudo rm -f "$lock_pidfile"
+  echo "starting virtiofsd ($label) sharing $shared_dir"
+  run_sudo sh -c "nohup '$vfsd' --socket-path='$sock' --shared-dir='$shared_dir' --cache=auto --sandbox=none >>'$log' 2>&1 & echo \$! >'$pidfile'"
+
+  local i
+  for i in $(seq 1 50); do
+    [ -S "$sock" ] && break
+    sleep 0.1
+  done
+  if [ ! -S "$sock" ]; then
+    echo "virtiofsd ($label) did not create $sock; recent log:" >&2
+    tail -n 50 "$log" >&2 || true
+    die "virtiofsd ($label) failed to start"
+  fi
+  run_sudo chmod 0666 "$sock" 2>/dev/null || true
+}
+
+start_virtiofsd() {
   [ -d "$PI_CONFIG_HOST_DIR" ] || die "pi config host dir does not exist: $PI_CONFIG_HOST_DIR (set PI_CONFIG_HOST_DIR)"
 
   # Make the compiled bctl and web-hbot skills available inside VM1 via the
@@ -337,32 +376,11 @@ start_virtiofsd() {
     fi
   fi
 
-  if pid_alive_file "$VIRTIOFSD_PID" && [ -S "$VIRTIOFSD_SOCK" ]; then
-    return 0
-  fi
-  mkdir -p "$VM_ROOT/run"
-
-  # Clean up any leftover virtiofsd holding the locked .sock.pid file. This can
-  # happen if an earlier run died or was interrupted, and would otherwise make
-  # the new virtiofsd fail with EAGAIN creating its pid file.
-  kill_pidfile "$VIRTIOFSD_PID"
-  kill_pidfile "$VIRTIOFSD_PIDFILE"
-  rm -f "$VIRTIOFSD_PID" "$VIRTIOFSD_SOCK"
-  run_sudo rm -f "$VIRTIOFSD_PIDFILE"
-  echo "starting virtiofsd sharing $PI_CONFIG_HOST_DIR"
-  run_sudo sh -c "nohup '$vfsd' --socket-path='$VIRTIOFSD_SOCK' --shared-dir='$PI_CONFIG_HOST_DIR' --cache=auto --sandbox=none >>'$VIRTIOFSD_LOG' 2>&1 & echo \$! >'$VIRTIOFSD_PID'"
-
-  local i
-  for i in $(seq 1 50); do
-    [ -S "$VIRTIOFSD_SOCK" ] && break
-    sleep 0.1
-  done
-  if [ ! -S "$VIRTIOFSD_SOCK" ]; then
-    echo "virtiofsd did not create $VIRTIOFSD_SOCK; recent log:" >&2
-    tail -n 50 "$VIRTIOFSD_LOG" >&2 || true
-    die "virtiofsd failed to start"
-  fi
-  run_sudo chmod 0666 "$VIRTIOFSD_SOCK" 2>/dev/null || true
+  mkdir -p "$PI_DOCS_HOST_DIR" 2>/dev/null || true
+  start_virtiofsd_instance "pi-config" "$PI_CONFIG_HOST_DIR" \
+    "$VIRTIOFSD_PID" "$VIRTIOFSD_SOCK" "$VIRTIOFSD_PIDFILE" "$VIRTIOFSD_LOG"
+  start_virtiofsd_instance "pi-docs" "$PI_DOCS_HOST_DIR" \
+    "$VIRTIOFSD_DOCS_PID" "$VIRTIOFSD_DOCS_SOCK" "$VIRTIOFSD_DOCS_PIDFILE" "$VIRTIOFSD_DOCS_LOG"
 }
 
 kill_pidfile() {
@@ -387,6 +405,9 @@ stop_virtiofsd() {
   kill_pidfile "$VIRTIOFSD_PID"
   kill_pidfile "$VIRTIOFSD_PIDFILE"
   run_sudo rm -f "$VIRTIOFSD_PID" "$VIRTIOFSD_SOCK" "$VIRTIOFSD_PIDFILE"
+  kill_pidfile "$VIRTIOFSD_DOCS_PID"
+  kill_pidfile "$VIRTIOFSD_DOCS_PIDFILE"
+  run_sudo rm -f "$VIRTIOFSD_DOCS_PID" "$VIRTIOFSD_DOCS_SOCK" "$VIRTIOFSD_DOCS_PIDFILE"
 }
 
 check_host_launch_prereqs() {
@@ -437,7 +458,8 @@ start_vm() {
   )
   if [ "$vm" = "pi" ]; then
     [ -S "$VIRTIOFSD_SOCK" ] || die "virtiofsd socket $VIRTIOFSD_SOCK is missing; start virtiofsd first"
-    args+=(--fs "tag=pi-config,socket=$VIRTIOFSD_SOCK")
+    [ -S "$VIRTIOFSD_DOCS_SOCK" ] || die "virtiofsd socket $VIRTIOFSD_DOCS_SOCK is missing; start virtiofsd first"
+    args+=(--fs "tag=pi-config,socket=$VIRTIOFSD_SOCK" "tag=pi-docs,socket=$VIRTIOFSD_DOCS_SOCK")
   fi
 
   echo "starting $vm VM ($cpus vCPU, ${mem} MB RAM)"

@@ -26,3 +26,10 @@ then `bctl --session steel attach --cdp 192.168.50.11:9223`; do not fall back to
 - **Mine client JS bundles first.** Before probing parameters manually, fetch the live page's JS
   bundles and grep them for endpoint paths, fetch/XHR calls, auth/CSRF headers, feature flags, and
   internal hosts. This builds the endpoint inventory fastest and surfaces hidden API routes.
+
+## Wiki / documentation
+`/home/ubuntu/docs` is a persistent host-shared directory (virtio-fs from `vm/pi/docs` on the host).
+It is an LLM-maintained knowledge base following the LLM Wiki pattern. Before writing documentation
+or working with sources there, read `/home/ubuntu/docs/AGENTS.md` and follow its schema:
+`raw/` holds immutable sources, `wiki/` holds LLM-written pages, and `wiki/index.md` + `wiki/log.md`
+must be kept up to date on every ingest, query, or lint pass.

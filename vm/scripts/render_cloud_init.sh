@@ -39,6 +39,43 @@ done
 
 provision_indented="$(sed 's/^/      /' "$dir/provision.sh")"
 
+extra_write_files=""
+if [ "$vm" = "chrome" ]; then
+  steel_proxy_indented="$(sed 's/^/      /' "$VM_ROOT/chrome/steel-proxy.sh")"
+  steel_entrypoint_indented="$(sed 's/^/      /' "$VM_ROOT/chrome/steel-entrypoint.sh")"
+  extra_write_files="  - path: /usr/local/sbin/steel-proxy.sh
+    owner: root:root
+    permissions: '0755'
+    content: |
+$steel_proxy_indented
+  - path: /usr/local/bin/steel-proxy-entrypoint.sh
+    owner: root:root
+    permissions: '0755'
+    content: |
+$steel_entrypoint_indented"
+
+  if [ -f "$VM_ROOT/proxy/enabled" ] && [ -f "$VM_ROOT/proxy/config" ]; then
+    proxy_url="$(head -n 1 "$VM_ROOT/proxy/config" | tr -d '\r\n')"
+    if [ -n "$proxy_url" ]; then
+      extra_write_files="${extra_write_files}
+  - path: /etc/steel-proxy/proxy-url
+    owner: root:root
+    permissions: '0644'
+    content: |
+      ${proxy_url}"
+      if [ -f "$VM_ROOT/chrome/proxy/ca.crt" ]; then
+        ca_b64="$(base64 -w0 "$VM_ROOT/chrome/proxy/ca.crt")"
+        extra_write_files="${extra_write_files}
+  - path: /etc/steel-proxy/ca.crt
+    owner: root:root
+    permissions: '0644'
+    encoding: b64
+    content: ${ca_b64}"
+      fi
+    fi
+  fi
+fi
+
 cat >"$dir/user-data" <<EOF
 #cloud-config
 hostname: $hostname
@@ -76,6 +113,7 @@ write_files:
     permissions: '0755'
     content: |
 $provision_indented
+$extra_write_files
 
 runcmd:
   - [ sh, -c, "/usr/local/sbin/provision.sh > /var/log/provision.log 2>&1" ]
